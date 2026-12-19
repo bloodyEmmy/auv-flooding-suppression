@@ -1,4 +1,3 @@
-"""Run a static acoustic network with the integration Flooding baseline."""
 import argparse
 import csv
 from dataclasses import asdict
@@ -8,6 +7,7 @@ import random
 
 from .channel import ChannelConfig
 from .flooding import Flooding
+from .logging_utils import format_trace, write_log
 from .model import TICKS_PER_SECOND, integer
 from .simulator import NetworkSimulator
 from .topology import Seeds, control_topology, grid, rgg
@@ -52,22 +52,40 @@ def write_trace(path, rows):
             writer.writerow(dict(row, packet_id=f"{src}:{seq}"))
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+def main(argv=None):
+    parser = argparse.ArgumentParser()
     parser.add_argument("--topology", choices=("chain", "fork", "cycle", "grid", "rgg"), default="chain")
     parser.add_argument("--nodes", type=int, default=10, help="size of grid/RGG (10..50)")
     parser.add_argument("--seed", type=int, default=2597)
     parser.add_argument("--loss", type=float, default=0.0)
     parser.add_argument("--until-tick", type=int, help="inclusive horizon in microseconds")
     parser.add_argument("--trace", type=Path, help="optional CSV event log")
-    args = parser.parse_args()
+    parser.add_argument("--log-level", choices=("info", "debug"))
+    parser.add_argument("--log-format", choices=("text", "jsonl"))
+    parser.add_argument("--log-file", type=Path, help="optional structured log file")
+    args = parser.parse_args(argv)
     try:
         result, rows = experiment(args.topology, args.nodes, args.seed, args.loss, args.until_tick)
         if args.trace:
             write_trace(args.trace, rows)
+        has_log_args = (
+            args.log_level is not None
+            or args.log_format is not None
+            or args.log_file is not None
+        )
+        if has_log_args:
+            level = args.log_level or "info"
+            fmt = args.log_format or "text"
+            if args.log_file:
+                write_log(args.log_file, rows, level=level, fmt=fmt)
+                print(json.dumps(result, indent=2))
+            else:
+                for line in format_trace(rows, level=level, fmt=fmt):
+                    print(line)
+        else:
+            print(json.dumps(result, indent=2))
     except (ValueError, OSError) as exc:
         parser.error(str(exc))
-    print(json.dumps(result, indent=2))
 
 
 if __name__ == "__main__":
