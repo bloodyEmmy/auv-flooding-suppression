@@ -1,0 +1,27 @@
+name: CI
+
+on: [push, pull_request]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Run unit and integration tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Run smoke simulation
+        run: python -m anpa.demo --topology grid --nodes 10 --seed 1 --log-level info --log-format text
+
+      - name: Verify determinism
+        run: |
+          python -m anpa.demo --topology rgg --nodes 10 --seed 42 --loss 0.01 --log-level debug --log-format jsonl > run1.jsonl
+          python -m anpa.demo --topology rgg --nodes 10 --seed 42 --loss 0.01 --log-level debug --log-format jsonl > run2.jsonl
+          sha256sum run1.jsonl run2.jsonl
+          cmp -s run1.jsonl run2.jsonl
+          rm -f run1.jsonl run2.jsonl
